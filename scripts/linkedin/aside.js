@@ -1,20 +1,48 @@
 // LinkedIn Aside Module
 (function () {
+    const ASIDE_MARKER = 'data-innerpeace-target'
+    const ASIDE_MARKER_VALUE = 'linkedin-aside'
+
+    function getAncestor(el, levels) {
+        let node = el
+        for (let i = 0; i < levels && node; i++) {
+            node = node.parentElement
+        }
+        return node || null
+    }
+
+    function findAsideByLinkedInNewsHeading() {
+        for (const aside of document.querySelectorAll('aside')) {
+            for (const p of aside.querySelectorAll('p')) {
+                if (p.textContent?.trim() === 'LinkedIn News') {
+                    return aside
+                }
+            }
+        }
+        return null
+    }
+
+    function findAsideByNewsStoryLink() {
+        const link = document.querySelector('aside a[href*="/news/story/"]')
+        return link?.closest('aside') || null
+    }
+
+    function findAsideByAriaLabel() {
+        for (const aside of document.querySelectorAll('aside[aria-label="Aside"]')) {
+            if (aside.querySelector('a[href*="/news/story/"]')) {
+                return aside
+            }
+        }
+        return null
+    }
+
     function getAsideElement() {
-        const selectors = [
+        const legacySelectors = [
             'aside.scaffold-layout__aside[aria-label="LinkedIn News"]',
             '[data-view-name="news-module"]'
         ]
 
-        function getAncestor(el, levels) {
-            let node = el
-            for (let i = 0; i < levels && node; i++) {
-                node = node.parentElement
-            }
-            return node || null
-        }
-
-        for (const sel of selectors) {
+        for (const sel of legacySelectors) {
             const el = document.querySelector(sel)
             if (!el) continue
 
@@ -27,40 +55,58 @@
             return el
         }
 
-        return null
+        return findAsideByAriaLabel() ||
+            findAsideByLinkedInNewsHeading() ||
+            findAsideByNewsStoryLink()
+    }
+
+    function markAside(aside) {
+        aside.setAttribute(ASIDE_MARKER, ASIDE_MARKER_VALUE)
+    }
+
+    function unmarkAside(aside) {
+        aside.removeAttribute(ASIDE_MARKER)
     }
 
     function toggleAsideVisibility(visible) {
-        const aside = getAsideElement()
-        if (aside) {
-            try {
-                if (visible) {
-                    removeAsideHideStyle()
+        try {
+            if (visible) {
+                removeAsideHideStyle()
+                const aside = getAsideElement()
+                if (aside) {
                     aside.style.display = ''
-                } else {
-                    ensureAsideHideStyle()
+                    unmarkAside(aside)
+                }
+            } else {
+                // Inject CSS even before the aside mounts so rules apply on first paint
+                ensureAsideHideStyle()
+                const aside = getAsideElement()
+                if (aside) {
+                    markAside(aside)
                     aside.style.display = 'none'
                 }
-            } catch (e) {
-                console.error('Error toggling aside visibility:', e)
             }
-            try {
-                window.LinkedInAside._manualVisible = !!visible
-                if (visible && window.LinkedInAside._initialEnforcerTimer) {
-                    clearInterval(window.LinkedInAside._initialEnforcerTimer)
-                    window.LinkedInAside._initialEnforcerTimer = null
-                }
-                if (visible) removeAsideHideStyle()
-            } catch (e) {
-                console.error('Error setting manual visibility flag for aside:', e)
+        } catch (e) {
+            console.error('Error toggling aside visibility:', e)
+        }
+        try {
+            window.LinkedInAside._manualVisible = !!visible
+            if (visible && window.LinkedInAside._initialEnforcerTimer) {
+                clearInterval(window.LinkedInAside._initialEnforcerTimer)
+                window.LinkedInAside._initialEnforcerTimer = null
             }
+            if (visible) removeAsideHideStyle()
+        } catch (e) {
+            console.error('Error setting manual visibility flag for aside:', e)
         }
     }
 
     const ASIDE_STYLE_ID = 'innerpeace-linkedin-aside-style'
     const ASIDE_HIDE_SELECTORS = [
         'aside.scaffold-layout__aside[aria-label="LinkedIn News"]',
-        '[data-view-name="news-module"]'
+        '[data-view-name="news-module"]',
+        'aside[aria-label="Aside"]:has(a[href*="/news/story/"])',
+        `[${ASIDE_MARKER}="${ASIDE_MARKER_VALUE}"]`
     ]
 
     function ensureAsideHideStyle() {
@@ -70,7 +116,6 @@
             style.id = ASIDE_STYLE_ID
             style.textContent = `${ASIDE_HIDE_SELECTORS.join(', ')} { display: none !important; visibility: hidden !important; opacity: 0 !important; }`
             document.documentElement.appendChild(style)
-            // applied aside hide stylesheet
         } catch (e) {
             console.error('Error applying aside hide stylesheet:', e)
         }
@@ -109,28 +154,24 @@
 
     function setupAsideObserver() {
         try {
-            const observer = new MutationObserver((mutations, obs) => {
-                const asideExists = document.querySelector('aside.scaffold-layout__aside[aria-label="LinkedIn News"]')
-                if (asideExists) {
+            const observer = new MutationObserver(() => {
+                if (getAsideElement()) {
                     updateAsideVisibility()
-                    // Keep observing so we re-apply settings if LinkedIn re-renders the aside
                 }
             })
 
-            observer.observe(document.body, { childList: true, subtree: true })
-            // aside observer set up
+            const observeTarget = document.body || document.documentElement
+            observer.observe(observeTarget, { childList: true, subtree: true })
         } catch (err) {
             console.error('Error setting up LinkedIn aside MutationObserver:', err)
         }
     }
 
     function immediateAsideCheck() {
-        // Run initial check and a few retries to handle slow-loading LinkedIn DOM
         const attempts = [1000, 2000, 3500]
         for (const delay of attempts) {
             setTimeout(() => {
-                const asideExists = document.querySelector('aside.scaffold-layout__aside[aria-label="LinkedIn News"]')
-                if (asideExists) {
+                if (getAsideElement()) {
                     updateAsideVisibility()
                 }
             }, delay)
@@ -154,7 +195,6 @@
         }, 1500)
     }
 
-    // Initial enforcer: every 1s for first 15s try to hide the aside
     function startInitialEnforcer() {
         try {
             if (window.LinkedInAside._initialEnforcerTimer) {
@@ -176,17 +216,16 @@
                         return
                     }
 
-                    // Apply CSS-based hiding so it persists across re-renders
                     ensureAsideHideStyle()
                     const aside = getAsideElement()
                     if (aside) {
+                        markAside(aside)
                         aside.style.display = 'none'
                     }
 
                     if (seconds >= MAX_SECONDS) {
                         clearInterval(window.LinkedInAside._initialEnforcerTimer)
                         window.LinkedInAside._initialEnforcerTimer = null
-                        // initial aside enforcer completed
                     }
                 } catch (err) {
                     console.error('Error in initial aside enforcer:', err)
@@ -201,7 +240,6 @@
         }
     }
 
-    // Export to global LinkedIn object
     window.LinkedInAside = {
         toggleAsideVisibility,
         updateAsideVisibility,

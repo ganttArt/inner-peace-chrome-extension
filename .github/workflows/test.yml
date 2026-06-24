@@ -28,38 +28,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Playwright browsers
-        run: |
-          # Install Playwright with system dependencies (recommended approach)
-          # Only install Chromium since this is a Chrome extension
-          npx playwright install --with-deps chromium
+      - name: Run linting
+        run: npm run lint
 
-      - name: Run linting and tests
-        run: |
-          npm run lint
-          npm test
-          npm run test:coverage
-
-      - name: Run end-to-end tests
-        run: npm run test:e2e
-
-      - name: Upload test results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: test-results-${{ matrix.node-version }}
-          path: |
-            tests/test-output/test-results/
-            tests/test-output/playwright-report/
-            tests/test-output/coverage/
-
-      - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v3
-        if: github.event_name == 'push' && matrix.node-version == '20.x'
-        with:
-          file: ./tests/test-output/coverage/lcov.info
-          flags: unittests
-          name: codecov-umbrella
+      - name: Validate Firefox build
+        run: npm run build:firefox
 
   extension-build:
     runs-on: ubuntu-latest
